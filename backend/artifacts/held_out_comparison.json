@@ -1,0 +1,134 @@
+[
+  {
+    "test_sample_index": 0,
+    "actual_exam_score": 65.0,
+    "hours_studied": 20,
+    "attendance": 71,
+    "previous_scores": 87,
+    "linear_regression": {
+      "predicted": 64.53,
+      "absolute_error": 0.47,
+      "is_at_risk": true
+    },
+    "decision_tree": {
+      "predicted": 66.26,
+      "absolute_error": 1.26,
+      "is_at_risk": false
+    },
+    "random_forest": {
+      "predicted": 64.68,
+      "absolute_error": 0.32,
+      "is_at_risk": true
+    }
+  },
+  {
+    "test_sample_index": 5,
+    "actual_exam_score": 66.0,
+    "hours_studied": 21,
+    "attendance": 79,
+    "previous_scores": 84,
+    "linear_regression": {
+      "predicted": 66.61,
+      "absolute_error": 0.61,
+      "is_at_risk": false
+    },
+    "decision_tree": {
+      "predicted": 65.99,
+      "absolute_error": 0.01,
+      "is_at_risk": false
+    },
+    "random_forest": {
+      "predicted": 66.58,
+      "absolute_error": 0.58,
+      "is_at_risk": false
+    }
+  },
+  {
+    "test_sample_index": 12,
+    "actual_exam_score": 66.0,
+    "hours_studied": 22,
+    "attendance": 68,
+    "previous_scores": 76,
+    "linear_regression": {
+      "predicted": 66.38,
+      "absolute_error": 0.38,
+      "is_at_risk": false
+    },
+    "decision_tree": {
+      "predicted": 66.7,
+      "absolute_error": 0.7,
+      "is_at_risk": false
+    },
+    "random_forest": {
+      "predicted": 66.38,
+      "absolute_error": 0.38,
+      "is_at_risk": false
+    }
+  },
+  {
+    "test_sample_index": 25,
+    "actual_exam_score": 74.0,
+    "hours_studied": 25,
+    "attendance": 94,
+    "previous_scores": 85,
+    "linear_regression": {
+      "predicted": 74.14,
+      "absolute_error": 0.14,
+      "is_at_risk": false
+    },
+    "decision_tree": {
+      "predicted": 73.31,
+      "absolute_error": 0.69,
+      "is_at_risk": false
+    },
+    "random_forest": {
+      "predicted": 73.15,
+      "absolute_error": 0.85,
+      "is_at_risk": false
+    }
+  },
+  {
+    "test_sample_index": 50,
+    "actual_exam_score": 62.0,
+    "hours_studied": 8,
+    "attendance": 60,
+    "previous_scores": 93,
+    "linear_regression": {
+      "predicted": 62.57,
+      "absolute_error": 0.57,
+      "is_at_risk": true
+    },
+    "decision_tree": {
+      "predicted": 65.27,
+      "absolute_error": 3.27,
+      "is_at_risk": false
+    },
+    "random_forest": {
+      "predicted": 66.09,
+      "absolute_error": 4.09,
+      "is_at_risk": false
+    }
+  },
+  {
+    "test_sample_index": 100,
+    "actual_exam_score": 75.0,
+    "hours_studied": 29,
+    "attendance": 96,
+    "previous_scores": 95,
+    "linear_regression": {
+      "predicted": 75.26,
+      "absolute_error": 0.26,
+      "is_at_risk": false
+    },
+    "decision_tree": {
+      "predicted": 73.76,
+      "absolute_error": 1.24,
+      "is_at_risk": false
+    },
+    "random_forest": {
+      "predicted": 76.9,
+      "absolute_error": 1.9,
+      "is_at_risk": false
+    }
+  }
+]

@@ -1,0 +1,12 @@
+{
+  "name": "edupredict-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EduPredict — Student Grade Prediction System",
+  "scripts": {
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "dev": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "dataset_name": "StudentPerformanceFactors.csv",
+  "dataset_rows": 6607,
+  "target_variable": "Exam_Score",
+  "features": [
+    "Hours_Studied",
+    "Attendance",
+    "Sleep_Hours",
+    "Previous_Scores",
+    "Tutoring_Sessions",
+    "Physical_Activity",
+    "Parental_Involvement",
+    "Access_to_Resources",
+    "Extracurricular_Activities",
+    "Motivation_Level",
+    "Internet_Access",
+    "Family_Income",
+    "Teacher_Quality",
+    "School_Type",
+    "Peer_Influence",
+    "Learning_Disabilities",
+    "Parental_Education_Level",
+    "Distance_from_Home",
+    "Gender"
+  ],
+  "risk_threshold": 65.0,
+  "evaluations": {
+    "linear_regression": {
+      "model_key": "linear_regression",
+      "display_name": "Linear Regression",
+      "mae": 0.4524,
+      "mse": 3.256,
+      "rmse": 1.8044,
+      "r2_score": 0.7696
+    },
+    "decision_tree": {
+      "model_key": "decision_tree",
+      "display_name": "Decision Tree Regressor",
+      "mae": 1.6089,
+      "mse": 6.5616,
+      "rmse": 2.5616,
+      "r2_score": 0.5358
+    },
+    "random_forest": {
+      "model_key": "random_forest",
+      "display_name": "Random Forest Regressor",
+      "mae": 1.0938,
+      "mse": 4.5423,
+      "rmse": 2.1313,
+      "r2_score": 0.6787
+    }
+  },
+  "best_model": "linear_regression",
+  "train_samples": 5285,
+  "test_samples": 1322,
+  "random_state": 42
+}
