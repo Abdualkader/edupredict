@@ -48,9 +48,10 @@ interface MessageItem {
 
 interface MessagingCenterProps {
   initialRecipientId?: number | null;
+  initialStudentId?: string | null;
 }
 
-export default function MessagingCenterView({ initialRecipientId }: MessagingCenterProps) {
+export default function MessagingCenterView({ initialRecipientId, initialStudentId }: MessagingCenterProps) {
   const { user, token, refreshUnreadCount } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedPartnerId, setSelectedPartnerId] = useState<number | null>(initialRecipientId || null);
@@ -85,12 +86,19 @@ export default function MessagingCenterView({ initialRecipientId }: MessagingCen
         const data: Conversation[] = await res.json();
         setConversations(data);
 
-        // Auto select first conversation or target recipient if not selected
-        if (!selectedPartnerId && data.length > 0) {
-          setSelectedPartnerId(data[0].other_user_id);
-          fetchThread(data[0].other_user_id);
-        } else if (selectedPartnerId) {
-          fetchThread(selectedPartnerId);
+        // Auto select matching student conversation, target recipient, or first conversation
+        const matchedByStudentId = initialStudentId
+          ? data.find((c) => c.student_id === initialStudentId)
+          : undefined;
+        const targetId =
+          matchedByStudentId?.other_user_id ||
+          (selectedPartnerId && data.some((c) => c.other_user_id === selectedPartnerId)
+            ? selectedPartnerId
+            : data[0]?.other_user_id || null);
+
+        if (targetId) {
+          setSelectedPartnerId(targetId);
+          fetchThread(targetId);
         }
       }
     } catch {

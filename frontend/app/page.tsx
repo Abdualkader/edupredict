@@ -238,6 +238,7 @@ function StudentFormMain() {
   const [activeTab, setActiveTab] = useState<'single' | 'batch_upload' | 'at_risk' | 'analytics' | 'session_results' | 'history' | 'settings' | 'student_portal' | 'messages'>('single');
   const [activeSessionId, setActiveSessionId] = useState<number | null>(null);
   const [messagingRecipientId, setMessagingRecipientId] = useState<number | null>(null);
+  const [messagingStudentExternalId, setMessagingStudentExternalId] = useState<string | null>(null);
   const [formData, setFormData] = useState<StudentFormData>(initialFormData);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -713,7 +714,10 @@ function StudentFormMain() {
 
         {/* Messaging Center View */}
         {activeTab === 'messages' && (
-          <MessagingCenterView initialRecipientId={messagingRecipientId} />
+          <MessagingCenterView
+            initialRecipientId={messagingRecipientId}
+            initialStudentId={messagingStudentExternalId}
+          />
         )}
 
         {/* Settings View */}
@@ -722,8 +726,9 @@ function StudentFormMain() {
         {/* At-Risk Center View */}
         {activeTab === 'at_risk' && (
           <AtRiskCenterView
-            onContactStudent={(studId) => {
-              setMessagingRecipientId(studId);
+            onContactStudent={(_studId, externalStudentId) => {
+              setMessagingRecipientId(null);
+              setMessagingStudentExternalId(externalStudentId);
               setActiveTab('messages');
             }}
           />
