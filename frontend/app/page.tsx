@@ -703,7 +703,7 @@ function StudentFormMain() {
                 }`}
               >
                 <Settings className="h-4 w-4 text-purple-300" />
-                <span>الإعدادات والتدريب</span>
+                <span>الإعدادات والمستخدمين</span>
               </button>
             </>
           )}

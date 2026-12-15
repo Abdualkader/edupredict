@@ -14,7 +14,23 @@ import {
   Award,
   Database,
   BarChart2,
+  UserPlus,
+  Users,
+  Eye,
+  EyeOff,
+  Power,
+  GraduationCap,
 } from "lucide-react";
+
+interface UserAccount {
+  id: number;
+  email: string;
+  full_name: string;
+  role: "ADMIN" | "INSTRUCTOR" | "ADVISOR" | "STUDENT";
+  student_id?: string | null;
+  is_active: boolean;
+  created_at: string;
+}
 
 interface ModelEvaluationData {
   model_name: string;
@@ -44,10 +60,122 @@ export default function SettingsView() {
     text: string;
   } | null>(null);
 
+  // User & Student Management State (Admin)
+  const [usersList, setUsersList] = useState<UserAccount[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState<boolean>(false);
+  const [newFullName, setNewFullName] = useState<string>("");
+  const [newEmail, setNewEmail] = useState<string>("");
+  const [newPassword, setNewPassword] = useState<string>("");
+  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
+  const [newRole, setNewRole] = useState<"STUDENT" | "INSTRUCTOR" | "ADVISOR" | "ADMIN">("STUDENT");
+  const [newStudentId, setNewStudentId] = useState<string>("");
+  const [creatingUser, setCreatingUser] = useState<boolean>(false);
+  const [userActionMsg, setUserActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
   useEffect(() => {
     fetchSettings();
     fetchEvaluations();
-  }, []);
+    if (isAdmin) {
+      fetchUsers();
+    }
+  }, [isAdmin]);
+
+  const getActiveToken = () =>
+    token || (typeof window !== "undefined" ? localStorage.getItem("edupredict_token") : null);
+
+  const fetchUsers = async () => {
+    const activeToken = getActiveToken();
+    if (!activeToken) return;
+    setLoadingUsers(true);
+    try {
+      const res = await fetch("/api/v1/auth/users", {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setUsersList(data);
+      }
+    } catch {
+      // Ignore background errors
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const activeToken = getActiveToken();
+    if (!activeToken) return;
+
+    setCreatingUser(true);
+    setUserActionMsg(null);
+    try {
+      const res = await fetch("/api/v1/auth/users", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${activeToken}`,
+        },
+        body: JSON.stringify({
+          full_name: newFullName.trim(),
+          email: newEmail.trim().toLowerCase(),
+          password: newPassword,
+          role: newRole,
+          student_id: newStudentId.trim() || null,
+          is_active: true,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setUserActionMsg({
+          type: "success",
+          text: `تم إنشاء حساب "${data.full_name}" (${data.email}) بنجاح! يمكنه الآن تسجيل الدخول مباشرة من صفحة الدخول.`,
+        });
+        setNewFullName("");
+        setNewEmail("");
+        setNewPassword("");
+        setNewStudentId("");
+        await fetchUsers();
+      } else {
+        const errMsg =
+          data?.error?.message ||
+          data?.detail ||
+          "تعذر إنشاء الحساب، تأكد من عدم تكرار البريد أو الرقم الجامعي وطول كلمة المرور (6 أحرف على الأقل).";
+        setUserActionMsg({ type: "error", text: errMsg });
+      }
+    } catch (err: unknown) {
+      setUserActionMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "حدث خطأ أثناء الاتصال بالخادم.",
+      });
+    } finally {
+      setCreatingUser(false);
+    }
+  };
+
+  const handleToggleUserActive = async (targetUserId: number) => {
+    const activeToken = getActiveToken();
+    if (!activeToken || !isAdmin) return;
+    setUserActionMsg(null);
+    try {
+      const res = await fetch(`/api/v1/auth/users/${targetUserId}/toggle-active`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setUsersList((prev) => prev.map((u) => (u.id === targetUserId ? data : u)));
+      } else {
+        setUserActionMsg({
+          type: "error",
+          text: data?.error?.message || data?.detail || "تعذر تغيير حالة الحساب.",
+        });
+      }
+    } catch {
+      setUserActionMsg({ type: "error", text: "حدث خطأ أثناء تحديث حالة الحساب." });
+    }
+  };
 
   const fetchSettings = async () => {
     try {
@@ -395,6 +523,269 @@ export default function SettingsView() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* User & Student Account Management Section (Admin Only) */}
+      <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-sm space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-emerald-100 text-emerald-700 rounded-xl">
+              <UserPlus className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-800">
+                إدارة المستخدمين وإضافة حسابات الطلاب (User &amp; Student Management)
+              </h3>
+              <p className="text-xs text-slate-500">
+                أضف حسابات جديدة للطلاب أو أعضاء هيئة التدريس لإتاحة تسجيل الدخول والوصول لبوابة الطالب أو لوحة التحكم
+              </p>
+            </div>
+          </div>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={fetchUsers}
+              className="self-end sm:self-auto px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-xl flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingUsers ? "animate-spin" : ""}`} />
+              <span>تحديث القائمة</span>
+            </button>
+          )}
+        </div>
+
+        {!isAdmin ? (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0 text-amber-600" />
+            <span>إضافة أو إدارة حسابات الطلاب والمستخدمين متاحة حصراً لحساب مسؤول النظام (ADMIN).</span>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {userActionMsg && (
+              <div
+                className={`p-3.5 rounded-xl border text-xs font-medium flex items-center gap-2.5 ${
+                  userActionMsg.type === "success"
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                    : "bg-rose-50 text-rose-800 border-rose-200"
+                }`}
+              >
+                {userActionMsg.type === "success" ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                )}
+                <span>{userActionMsg.text}</span>
+              </div>
+            )}
+
+            {/* Add User Form */}
+            <form
+              onSubmit={handleCreateUser}
+              className="p-5 bg-slate-50/80 border border-slate-200/80 rounded-2xl space-y-4"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+                <GraduationCap className="w-4 h-4 text-emerald-600" />
+                <span>إنشاء حساب طالب أو مستخدم جديد:</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    الاسم الكامل *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    minLength={2}
+                    value={newFullName}
+                    onChange={(e) => setNewFullName(e.target.value)}
+                    placeholder="مثال: عبدالله سعد القحطاني"
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    البريد الإلكتروني (لتسجيل الدخول) *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    dir="ltr"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="student2@edupredict.edu"
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    كلمة المرور (6 أحرف على الأقل) *
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showNewPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      dir="ltr"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full pl-9 pr-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((prev) => !prev)}
+                      className="absolute left-2.5 top-2.5 text-slate-400 hover:text-slate-700"
+                    >
+                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    نوع الحساب (الدور) *
+                  </label>
+                  <select
+                    value={newRole}
+                    onChange={(e) =>
+                      setNewRole(e.target.value as "STUDENT" | "INSTRUCTOR" | "ADVISOR" | "ADMIN")
+                    }
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  >
+                    <option value="STUDENT">طالب (STUDENT)</option>
+                    <option value="INSTRUCTOR">أستاذ مقرر (INSTRUCTOR)</option>
+                    <option value="ADVISOR">مرشد أكاديمي (ADVISOR)</option>
+                    <option value="ADMIN">مسؤول نظام (ADMIN)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    الرقم الجامعي {newRole === "STUDENT" ? "(لربط سجل التنبؤات مثل STU1003)" : "(اختياري)"}
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={newStudentId}
+                    onChange={(e) => setNewStudentId(e.target.value)}
+                    placeholder="STU1003"
+                    className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-end">
+                  <button
+                    type="submit"
+                    disabled={creatingUser}
+                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-sm transition-all flex items-center justify-center gap-2"
+                  >
+                    {creatingUser ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>جاري الإنشاء...</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-4 h-4" />
+                        <span>إضافة الحساب الآن</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {/* Registered Users Table */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                <div className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-600" />
+                  <span>الحسابات المسجلة في النظام ({usersList.length})</span>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                <table className="w-full text-right text-xs">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">#</th>
+                      <th className="py-2.5 px-3">الاسم الكامل</th>
+                      <th className="py-2.5 px-3">البريد الإلكتروني</th>
+                      <th className="py-2.5 px-3">الدور</th>
+                      <th className="py-2.5 px-3">الرقم الجامعي</th>
+                      <th className="py-2.5 px-3">الحالة</th>
+                      <th className="py-2.5 px-3">إجراء</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {usersList.map((u) => {
+                      const roleLabel =
+                        u.role === "STUDENT"
+                          ? "طالب"
+                          : u.role === "INSTRUCTOR"
+                          ? "أستاذ مقرر"
+                          : u.role === "ADVISOR"
+                          ? "مرشد أكاديمي"
+                          : "مسؤول النظام";
+                      const roleColor =
+                        u.role === "STUDENT"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : u.role === "INSTRUCTOR"
+                          ? "bg-blue-100 text-blue-800"
+                          : u.role === "ADVISOR"
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-purple-100 text-purple-800";
+
+                      return (
+                        <tr key={u.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3 font-mono text-slate-500">{u.id}</td>
+                          <td className="py-2.5 px-3 font-bold text-slate-800">{u.full_name}</td>
+                          <td className="py-2.5 px-3 font-mono text-slate-600">{u.email}</td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${roleColor}`}>
+                              {roleLabel}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-700">
+                            {u.student_id || "-"}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                u.is_active
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-rose-50 text-rose-700 border border-rose-200"
+                              }`}
+                            >
+                              {u.is_active ? "نشط" : "معطل"}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            {u.id !== user?.id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleUserActive(u.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold"
+                              >
+                                <Power className="w-3 h-3" />
+                                <span>{u.is_active ? "تعطيل" : "تفعيل"}</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">الحساب الحالي</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Model Benchmark Table */}

@@ -160,3 +160,68 @@ def test_ml_artifacts_still_functional():
     assert isinstance(res["predicted_score"], float)
     assert res["predicted_score"] > 0
     assert res["status"] in ["Safe", "At Risk"]
+
+
+def test_admin_create_list_and_login_new_student():
+    """Verify Admin can list users, add a new student account, and the new student can log in."""
+    import uuid
+
+    admin_login = client.post("/api/v1/auth/login", json={
+        "email": "admin@edupredict.edu",
+        "password": "Admin@EduPredict2026",
+    })
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+
+    # Non-admin must be forbidden
+    stud_login = client.post("/api/v1/auth/login", json={
+        "email": "student@edupredict.edu",
+        "password": "Student@EduPredict2026",
+    })
+    stud_headers = {"Authorization": f"Bearer {stud_login.json()['access_token']}"}
+    assert client.get("/api/v1/auth/users", headers=stud_headers).status_code == 403
+
+    # Admin lists users
+    list_res = client.get("/api/v1/auth/users", headers=admin_headers)
+    assert list_res.status_code == 200
+    assert len(list_res.json()) >= 4
+
+    unique_suffix = uuid.uuid4().hex[:6]
+    temp_email = f"new_student_{unique_suffix}@edupredict.edu"
+    temp_sid = f"STU_TEST_{unique_suffix}"
+    temp_pass = "StudentNew@2026"
+
+    try:
+        create_res = client.post(
+            "/api/v1/auth/users",
+            json={
+                "full_name": "Test Added Student",
+                "email": temp_email,
+                "password": temp_pass,
+                "role": "STUDENT",
+                "student_id": temp_sid,
+                "is_active": True,
+            },
+            headers=admin_headers,
+        )
+        assert create_res.status_code == 201, create_res.text
+        created = create_res.json()
+        assert created["email"] == temp_email
+        assert created["role"] == "STUDENT"
+        assert created["student_id"] == temp_sid
+
+        # New student can immediately log in
+        new_login = client.post("/api/v1/auth/login", json={
+            "email": temp_email,
+            "password": temp_pass,
+        })
+        assert new_login.status_code == 200
+        assert new_login.json()["user"]["email"] == temp_email
+    finally:
+        db = SessionLocal()
+        try:
+            u = db.query(User).filter(User.email == temp_email).first()
+            if u:
+                db.delete(u)
+                db.commit()
+        finally:
+            db.close()
