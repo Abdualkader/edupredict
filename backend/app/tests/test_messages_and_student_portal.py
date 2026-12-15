@@ -167,3 +167,79 @@ def test_prevent_messaging_self_and_invalid_recipient():
         headers={"Authorization": f"Bearer {stud_token}"},
     )
     assert res_404.status_code == 404
+
+
+def test_new_student_defaults_safe_and_admin_can_evaluate_status():
+    """Verify newly created students default to safe (not critical) and staff can update their status."""
+    import uuid
+    from app.models.student_record import StudentRecord
+    from app.models.prediction_result import PredictionResult
+
+    admin_token = get_token_for("admin@edupredict.edu", "Admin@EduPredict2026")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+
+    suffix = uuid.uuid4().hex[:6]
+    email = f"safe_new_{suffix}@edupredict.edu"
+    password = "StudentSafe@2026"
+    created_sid = None
+
+    try:
+        # 1. Admin creates a new student without specifying student_id
+        c_res = client.post(
+            "/api/v1/auth/users",
+            json={
+                "full_name": "New Safe Student",
+                "email": email,
+                "password": password,
+                "role": "STUDENT",
+                "is_active": True,
+            },
+            headers=admin_headers,
+        )
+        assert c_res.status_code == 201, c_res.text
+        created_sid = c_res.json()["student_id"]
+        assert created_sid is not None and created_sid != "STU1002"
+
+        # 2. Student checks their standing -> must NOT be classified as critical by default
+        new_stud_token = get_token_for(email, password)
+        standing_res = client.get(
+            "/api/v1/students/my-academic-standing",
+            headers={"Authorization": f"Bearer {new_stud_token}"},
+        )
+        assert standing_res.status_code == 200
+        st = standing_res.json()
+        assert st["is_at_risk"] is False
+        assert st["severity"] == "safe"
+
+        # 3. Admin updates the student status to critical, then back to safe
+        crit_res = client.post(
+            f"/api/v1/students/{created_sid}/evaluate",
+            json={"status_preset": "critical"},
+            headers=admin_headers,
+        )
+        assert crit_res.status_code == 200, crit_res.text
+        assert crit_res.json()["is_at_risk"] is True
+        assert crit_res.json()["severity"] == "critical"
+
+        safe_res = client.post(
+            f"/api/v1/students/{created_sid}/evaluate",
+            json={"status_preset": "safe"},
+            headers=admin_headers,
+        )
+        assert safe_res.status_code == 200, safe_res.text
+        assert safe_res.json()["is_at_risk"] is False
+        assert safe_res.json()["severity"] == "safe"
+    finally:
+        db: Session = SessionLocal()
+        try:
+            if created_sid:
+                recs = db.query(StudentRecord).filter(StudentRecord.external_student_id == created_sid).all()
+                for r in recs:
+                    db.query(PredictionResult).filter(PredictionResult.student_record_id == r.id).delete()
+                    db.delete(r)
+            u = db.query(User).filter(User.email == email).first()
+            if u:
+                db.delete(u)
+            db.commit()
+        finally:
+            db.close()

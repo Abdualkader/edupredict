@@ -409,7 +409,23 @@ export default function StudentPortalView() {
               </span>
 
               <div className="mt-4 inline-block px-3 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-700 font-mono">
-                {standing.predicted_score >= 60 ? "التقدير المتوقع: D+ (مقبول)" : "التقدير المتوقع: F (خطر تعثر)"}
+                {standing.predicted_score >= 95
+                  ? "التقدير المتوقع: A+ (ممتاز مرتفع)"
+                  : standing.predicted_score >= 90
+                  ? "التقدير المتوقع: A (ممتاز)"
+                  : standing.predicted_score >= 85
+                  ? "التقدير المتوقع: B+ (جيد جداً مرتفع)"
+                  : standing.predicted_score >= 80
+                  ? "التقدير المتوقع: B (جيد جداً)"
+                  : standing.predicted_score >= 75
+                  ? "التقدير المتوقع: C+ (جيد مرتفع)"
+                  : standing.predicted_score >= 70
+                  ? "التقدير المتوقع: C (جيد)"
+                  : standing.predicted_score >= 65
+                  ? "التقدير المتوقع: D+ (مقبول مرتفع)"
+                  : standing.predicted_score >= 60
+                  ? "التقدير المتوقع: D (مقبول)"
+                  : "التقدير المتوقع: F (خطر تعثر)"}
               </div>
             </div>
           </div>
@@ -464,12 +480,34 @@ export default function StudentPortalView() {
 
           {/* Risk Factors & Recommendations */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            <div className="bg-rose-50/70 border border-rose-100 rounded-2xl p-4">
-              <div className="flex items-center gap-2 mb-2 text-rose-800 text-xs font-bold">
-                <AlertTriangle className="h-4 w-4 text-rose-600" />
-                <span>أسباب تراجع التحصيل المرصودة:</span>
+            <div
+              className={`rounded-2xl p-4 border ${
+                isAtRisk
+                  ? "bg-rose-50/70 border-rose-100"
+                  : "bg-teal-50/70 border-teal-100"
+              }`}
+            >
+              <div
+                className={`flex items-center gap-2 mb-2 text-xs font-bold ${
+                  isAtRisk ? "text-rose-800" : "text-teal-800"
+                }`}
+              >
+                {isAtRisk ? (
+                  <AlertTriangle className="h-4 w-4 text-rose-600" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4 text-teal-600" />
+                )}
+                <span>
+                  {isAtRisk
+                    ? "أسباب تراجع التحصيل المرصودة:"
+                    : "حالة التحصيل والمؤشرات المرصودة:"}
+                </span>
               </div>
-              <ul className="text-xs text-rose-950 space-y-1 list-disc list-inside">
+              <ul
+                className={`text-xs space-y-1 list-disc list-inside ${
+                  isAtRisk ? "text-rose-950" : "text-teal-950"
+                }`}
+              >
                 {standing.risk_factors.map((factor, i) => (
                   <li key={i}>{factor}</li>
                 ))}

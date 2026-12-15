@@ -20,6 +20,8 @@ import {
   EyeOff,
   Power,
   GraduationCap,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
 
 interface UserAccount {
@@ -69,8 +71,19 @@ export default function SettingsView() {
   const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
   const [newRole, setNewRole] = useState<"STUDENT" | "INSTRUCTOR" | "ADVISOR" | "ADMIN">("STUDENT");
   const [newStudentId, setNewStudentId] = useState<string>("");
+  const [newInitialStatus, setNewInitialStatus] = useState<"safe" | "moderate" | "critical">("safe");
   const [creatingUser, setCreatingUser] = useState<boolean>(false);
   const [userActionMsg, setUserActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Edit Student Academic Status Panel State
+  const [editingStudent, setEditingStudent] = useState<UserAccount | null>(null);
+  const [evalAttendance, setEvalAttendance] = useState<number>(88);
+  const [evalHours, setEvalHours] = useState<number>(21);
+  const [evalPrevScore, setEvalPrevScore] = useState<number>(78);
+  const [evalTutoring, setEvalTutoring] = useState<number>(1);
+  const [evalCurrentLabel, setEvalCurrentLabel] = useState<string>("");
+  const [evalCurrentScore, setEvalCurrentScore] = useState<number | null>(null);
+  const [savingEval, setSavingEval] = useState<boolean>(false);
 
   useEffect(() => {
     fetchSettings();
@@ -128,14 +141,34 @@ export default function SettingsView() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) {
+        let statusMsg = "";
+        if (data.role === "STUDENT" && data.student_id) {
+          try {
+            const evalRes = await fetch(`/api/v1/students/${encodeURIComponent(data.student_id)}/evaluate`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${activeToken}`,
+              },
+              body: JSON.stringify({ status_preset: newInitialStatus }),
+            });
+            if (evalRes.ok) {
+              const evalData = await evalRes.json();
+              statusMsg = ` — الحالة الأكاديمية: ${evalData.severity_label} (${evalData.predicted_score} / 100)`;
+            }
+          } catch {
+            // Non-blocking fallback
+          }
+        }
         setUserActionMsg({
           type: "success",
-          text: `تم إنشاء حساب "${data.full_name}" (${data.email}) بنجاح! يمكنه الآن تسجيل الدخول مباشرة من صفحة الدخول.`,
+          text: `تم إنشاء حساب "${data.full_name}" (${data.email} • ${data.student_id || data.role})${statusMsg} بنجاح!`,
         });
         setNewFullName("");
         setNewEmail("");
         setNewPassword("");
         setNewStudentId("");
+        setNewInitialStatus("safe");
         await fetchUsers();
       } else {
         const errMsg =
@@ -174,6 +207,77 @@ export default function SettingsView() {
       }
     } catch {
       setUserActionMsg({ type: "error", text: "حدث خطأ أثناء تحديث حالة الحساب." });
+    }
+  };
+
+  const openStudentStatusEditor = async (studentUser: UserAccount) => {
+    const activeToken = getActiveToken();
+    if (!activeToken || !studentUser.student_id) return;
+    setEditingStudent(studentUser);
+    setUserActionMsg(null);
+    try {
+      const res = await fetch(`/api/v1/students/${encodeURIComponent(studentUser.student_id)}/standing`, {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setEvalAttendance(Number(d.features?.Attendance ?? 88));
+        setEvalHours(Number(d.features?.Hours_Studied ?? 21));
+        setEvalPrevScore(Number(d.features?.Previous_Scores ?? 78));
+        setEvalTutoring(Number(d.features?.Tutoring_Sessions ?? 1));
+        setEvalCurrentLabel(d.severity_label || "");
+        setEvalCurrentScore(typeof d.predicted_score === "number" ? d.predicted_score : null);
+      }
+    } catch {
+      // Keep default form values
+    }
+  };
+
+  const handleSaveStudentEvaluation = async (preset?: "safe" | "moderate" | "critical") => {
+    const activeToken = getActiveToken();
+    if (!activeToken || !editingStudent?.student_id) return;
+    setSavingEval(true);
+    setUserActionMsg(null);
+    try {
+      const bodyPayload = preset
+        ? { status_preset: preset }
+        : {
+            Attendance: evalAttendance,
+            Hours_Studied: evalHours,
+            Previous_Scores: evalPrevScore,
+            Tutoring_Sessions: evalTutoring,
+          };
+
+      const res = await fetch(`/api/v1/students/${encodeURIComponent(editingStudent.student_id)}/evaluate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${activeToken}`,
+        },
+        body: JSON.stringify(bodyPayload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setEvalAttendance(Number(data.features?.Attendance ?? evalAttendance));
+        setEvalHours(Number(data.features?.Hours_Studied ?? evalHours));
+        setEvalPrevScore(Number(data.features?.Previous_Scores ?? evalPrevScore));
+        setEvalTutoring(Number(data.features?.Tutoring_Sessions ?? evalTutoring));
+        setEvalCurrentLabel(data.severity_label);
+        setEvalCurrentScore(data.predicted_score);
+        setUserActionMsg({
+          type: "success",
+          text: `تم تحديث الحالة الأكاديمية للطالب "${editingStudent.full_name}" (${editingStudent.student_id}) إلى: ${data.severity_label} — الدرجة المتوقعة ${data.predicted_score} / 100.`,
+        });
+      } else {
+        setUserActionMsg({
+          type: "error",
+          text: data?.error?.message || data?.detail || "تعذر تحديث التقييم الأكاديمي.",
+        });
+      }
+    } catch {
+      setUserActionMsg({ type: "error", text: "حدث خطأ أثناء الاتصال بالخادم." });
+    } finally {
+      setSavingEval(false);
     }
   };
 
@@ -664,17 +768,36 @@ export default function SettingsView() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                    الرقم الجامعي {newRole === "STUDENT" ? "(لربط سجل التنبؤات مثل STU1003)" : "(اختياري)"}
+                    الرقم الجامعي {newRole === "STUDENT" ? "(اختياري — يُنشأ تلقائياً إذا تُرك فارغاً)" : "(اختياري)"}
                   </label>
                   <input
                     type="text"
                     dir="ltr"
                     value={newStudentId}
                     onChange={(e) => setNewStudentId(e.target.value)}
-                    placeholder="STU1003"
+                    placeholder="مثال: STU1006"
                     className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-mono text-left focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                   />
                 </div>
+
+                {newRole === "STUDENT" && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      الحالة الأكاديمية الأولية *
+                    </label>
+                    <select
+                      value={newInitialStatus}
+                      onChange={(e) =>
+                        setNewInitialStatus(e.target.value as "safe" | "moderate" | "critical")
+                      }
+                      className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    >
+                      <option value="safe">وضع آمن ومستقر (افتراضي)</option>
+                      <option value="moderate">متابعة وإرشاد (خطر متوسط)</option>
+                      <option value="critical">إنذار مبكر (خطر حرج)</option>
+                    </select>
+                  </div>
+                )}
 
                 <div className="flex items-end">
                   <button
@@ -764,18 +887,30 @@ export default function SettingsView() {
                             </span>
                           </td>
                           <td className="py-2.5 px-3">
-                            {u.id !== user?.id ? (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleUserActive(u.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold"
-                              >
-                                <Power className="w-3 h-3" />
-                                <span>{u.is_active ? "تعطيل" : "تفعيل"}</span>
-                              </button>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">الحساب الحالي</span>
-                            )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {u.role === "STUDENT" && u.student_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => openStudentStatusEditor(u)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold"
+                                >
+                                  <SlidersHorizontal className="w-3 h-3" />
+                                  <span>تعديل الحالة</span>
+                                </button>
+                              )}
+                              {u.id !== user?.id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleUserActive(u.id)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold"
+                                >
+                                  <Power className="w-3 h-3" />
+                                  <span>{u.is_active ? "تعطيل" : "تفعيل"}</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">الحساب الحالي</span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -783,6 +918,126 @@ export default function SettingsView() {
                   </tbody>
                 </table>
               </div>
+
+              {/* Student Academic Status Editor Panel */}
+              {editingStudent && editingStudent.student_id && (
+                <div className="p-5 bg-indigo-50/70 border border-indigo-200 rounded-2xl space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-indigo-200/70">
+                    <div>
+                      <h4 className="text-sm font-bold text-indigo-950">
+                        تعديل الحالة الأكاديمية للطالب: {editingStudent.full_name} ({editingStudent.student_id})
+                      </h4>
+                      {evalCurrentLabel && (
+                        <p className="text-xs text-indigo-800 mt-0.5">
+                          الحالة الحالية: <strong>{evalCurrentLabel}</strong>
+                          {evalCurrentScore !== null ? ` — الدرجة المتوقعة: ${evalCurrentScore} / 100` : ""}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEditingStudent(null)}
+                      className="self-end sm:self-auto px-2.5 py-1 text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg flex items-center gap-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>إغلاق</span>
+                    </button>
+                  </div>
+
+                  {/* Quick Status Presets */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-slate-700">تعيين سريع للحالة:</span>
+                    <button
+                      type="button"
+                      disabled={savingEval}
+                      onClick={() => handleSaveStudentEvaluation("safe")}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      وضع آمن ومستقر
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingEval}
+                      onClick={() => handleSaveStudentEvaluation("moderate")}
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      خطر متوسط (متابعة وإرشاد)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingEval}
+                      onClick={() => handleSaveStudentEvaluation("critical")}
+                      className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
+                    >
+                      خطر حرج (تدخل فوري)
+                    </button>
+                  </div>
+
+                  {/* Custom Academic Indicators */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-end">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        نسبة الحضور (%)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={evalAttendance}
+                        onChange={(e) => setEvalAttendance(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        ساعات الاستذكار/أسبوع
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={evalHours}
+                        onChange={(e) => setEvalHours(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        الدرجات السابقة
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={evalPrevScore}
+                        onChange={(e) => setEvalPrevScore(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        جلسات التقوية
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        value={evalTutoring}
+                        onChange={(e) => setEvalTutoring(Number(e.target.value))}
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={savingEval}
+                      onClick={() => handleSaveStudentEvaluation()}
+                      className="py-2 px-4 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold rounded-xl text-xs shadow-sm"
+                    >
+                      {savingEval ? "جاري التحديث..." : "حفظ وإعادة التقييم"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

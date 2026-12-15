@@ -50,3 +50,19 @@ class StudentInput(BaseModel):
             }
         }
     }
+
+
+class StudentEvaluationUpdate(BaseModel):
+    status_preset: Optional[str] = Field(
+        None,
+        description="Optional quick preset: 'safe', 'moderate', or 'critical'",
+    )
+    Hours_Studied: Optional[int] = Field(None, ge=0, le=100)
+    Attendance: Optional[int] = Field(None, ge=0, le=100)
+    Previous_Scores: Optional[int] = Field(None, ge=0, le=100)
+    Tutoring_Sessions: Optional[int] = Field(None, ge=0, le=20)
+    Sleep_Hours: Optional[int] = Field(None, ge=0, le=24)
+    Motivation_Level: Optional[str] = None
+    Access_to_Resources: Optional[str] = None
+    Learning_Disabilities: Optional[str] = None
+    risk_threshold: Optional[float] = Field(None, ge=0.0, le=100.0)

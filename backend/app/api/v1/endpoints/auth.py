@@ -138,6 +138,17 @@ def create_user(
         is_active=payload.is_active,
     )
     db.add(new_user)
+    db.flush()
+
+    # Ensure every newly created STUDENT gets a unique student_id if none was specified
+    if payload.role == UserRole.STUDENT and not new_user.student_id:
+        candidate_num = 1000 + new_user.id
+        candidate_id = f"STU{candidate_num}"
+        while db.query(User).filter(User.student_id == candidate_id).first():
+            candidate_num += 1
+            candidate_id = f"STU{candidate_num}"
+        new_user.student_id = candidate_id
+
     db.commit()
     db.refresh(new_user)
     return new_user
