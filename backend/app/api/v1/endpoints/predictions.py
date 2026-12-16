@@ -8,7 +8,7 @@ from typing import List, Optional, Any
 from fastapi import APIRouter, Depends, UploadFile, File, Form, Query, HTTPException, status
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, asc
+from sqlalchemy import desc, asc, insert
 
 from app.api.deps import get_db, get_current_user_optional, RoleChecker
 from app.core.config import settings
@@ -121,30 +121,66 @@ async def upload_and_run_batch_prediction(
     db.add(session)
     db.flush()  # Populates session.id
 
-    # Bulk create StudentRecord and PredictionResult entries in batched flushes
-    student_records = [
-        StudentRecord(
-            prediction_session_id=session.id,
-            external_student_id=item["external_student_id"],
-            input_features=item["input_features"],
-        )
-        for item in batch_output["items"]
-    ]
-    db.add_all(student_records)
-    db.flush()
+    # Bulk create StudentRecord and PredictionResult entries
+    items = batch_output["items"]
+    dialect_name = db.get_bind().dialect.name if db.get_bind() is not None else ""
+    chunk_size = 1000
 
-    prediction_results = [
-        PredictionResult(
-            student_record_id=student_rec.id,
-            model_name=model_name,
-            predicted_score=item["predicted_score"],
-            actual_score=item["actual_score"],
-            absolute_error=item["absolute_error"],
-            is_at_risk=item["is_at_risk"],
-        )
-        for student_rec, item in zip(student_records, batch_output["items"])
-    ]
-    db.add_all(prediction_results)
+    if dialect_name == "postgresql":
+        # PostgreSQL supports INSERT ... RETURNING id, reducing 6,600+ rows to a few roundtrips over Neon
+        for start in range(0, len(items), chunk_size):
+            chunk = items[start : start + chunk_size]
+            rec_rows = [
+                {
+                    "prediction_session_id": session.id,
+                    "external_student_id": item["external_student_id"],
+                    "input_features": item["input_features"],
+                }
+                for item in chunk
+            ]
+            inserted_ids = db.execute(
+                insert(StudentRecord).returning(StudentRecord.id),
+                rec_rows,
+            ).scalars().all()
+
+            pred_rows = [
+                {
+                    "student_record_id": rec_id,
+                    "model_name": model_name,
+                    "predicted_score": item["predicted_score"],
+                    "actual_score": item["actual_score"],
+                    "absolute_error": item["absolute_error"],
+                    "is_at_risk": item["is_at_risk"],
+                }
+                for rec_id, item in zip(inserted_ids, chunk)
+            ]
+            db.execute(insert(PredictionResult), pred_rows)
+    else:
+        for start in range(0, len(items), chunk_size):
+            chunk = items[start : start + chunk_size]
+            student_records = [
+                StudentRecord(
+                    prediction_session_id=session.id,
+                    external_student_id=item["external_student_id"],
+                    input_features=item["input_features"],
+                )
+                for item in chunk
+            ]
+            db.add_all(student_records)
+            db.flush()
+
+            prediction_results = [
+                PredictionResult(
+                    student_record_id=student_rec.id,
+                    model_name=model_name,
+                    predicted_score=item["predicted_score"],
+                    actual_score=item["actual_score"],
+                    absolute_error=item["absolute_error"],
+                    is_at_risk=item["is_at_risk"],
+                )
+                for student_rec, item in zip(student_records, chunk)
+            ]
+            db.add_all(prediction_results)
 
     db.commit()
     db.refresh(session)
