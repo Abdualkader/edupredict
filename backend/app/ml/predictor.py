@@ -183,6 +183,24 @@ class MLPredictorService:
         X_trans = self.preprocessor.transform(X_df)
         raw_predictions = model.predict(X_trans)
 
+        # Extract native Python lists once to avoid slow per-cell df.iloc lookups
+        def _series_to_native(series: pd.Series) -> list:
+            vals = series.tolist()
+            return [None if pd.isna(v) else v for v in vals]
+
+        feature_cols_native = {feat: _series_to_native(X_df[feat]) for feat in ALL_FEATURES}
+
+        student_ids_native = (
+            _series_to_native(df[student_id_column])
+            if student_id_column and student_id_column in df.columns
+            else None
+        )
+        actual_scores_native = (
+            _series_to_native(df[actual_score_column])
+            if actual_score_column and actual_score_column in df.columns
+            else None
+        )
+
         items = []
         at_risk_count = 0
         total_score_sum = 0.0
@@ -195,32 +213,29 @@ class MLPredictorService:
             total_score_sum += pred_score
 
             # Student ID
-            if student_id_column and student_id_column in df.columns:
-                ext_id = str(df.iloc[i][student_id_column])
+            raw_id = student_ids_native[i] if student_ids_native is not None else None
+            if raw_id is not None and str(raw_id).strip():
+                if isinstance(raw_id, float) and raw_id.is_integer():
+                    ext_id = str(int(raw_id))
+                else:
+                    ext_id = str(raw_id).strip()
             else:
                 ext_id = f"STU-{i + 1:04d}"
 
             # Actual score and error
             actual_score = None
             abs_err = None
-            if actual_score_column and actual_score_column in df.columns:
-                val = df.iloc[i][actual_score_column]
-                if pd.notna(val):
+            if actual_scores_native is not None:
+                val = actual_scores_native[i]
+                if val is not None:
                     try:
                         actual_score = round(float(val), 2)
                         abs_err = round(abs(actual_score - pred_score), 2)
                     except (ValueError, TypeError):
                         pass
 
-            def _clean_val(v):
-                if pd.isna(v):
-                    return None
-                if hasattr(v, "item"):
-                    return v.item()
-                return v
-
             # Input features dictionary with native Python serializable types
-            row_features = {feat: _clean_val(df.iloc[i][feat]) for feat in ALL_FEATURES}
+            row_features = {feat: feature_cols_native[feat][i] for feat in ALL_FEATURES}
 
             items.append({
                 "external_student_id": ext_id,

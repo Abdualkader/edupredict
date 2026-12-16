@@ -14,6 +14,7 @@ import {
   Sliders,
   Check,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 
 interface BatchUploadViewProps {
   onSessionCreated: (sessionId: number) => void;
@@ -33,6 +34,7 @@ interface ValidationPreview {
 }
 
 export default function BatchUploadView({ onSessionCreated }: BatchUploadViewProps) {
+  const { token } = useAuth();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isValidating, setIsValidating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -44,6 +46,26 @@ export default function BatchUploadView({ onSessionCreated }: BatchUploadViewPro
   const [riskThreshold, setRiskThreshold] = useState<number>(65);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const postWithDirectFallback = async (path: string, formData: FormData, headers?: HeadersInit) => {
+    const publicApiBase = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
+    const endpoints = publicApiBase ? [`${publicApiBase}${path}`, path] : [path];
+    let lastErr: unknown = null;
+
+    for (const url of endpoints) {
+      try {
+        return await fetch(url, {
+          method: 'POST',
+          headers,
+          body: formData,
+        });
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    throw lastErr instanceof Error ? lastErr : new Error('تعذر الاتصال بخادم التنبؤ.');
+  };
 
   const handleFileSelection = async (file: File) => {
     if (!file.name.toLowerCase().endsWith('.csv')) {
@@ -62,14 +84,16 @@ export default function BatchUploadView({ onSessionCreated }: BatchUploadViewPro
       const formData = new FormData();
       formData.append('file', file);
 
-      const res = await fetch('/api/v1/predictions/validate-csv', {
-        method: 'POST',
-        body: formData,
-      });
+      const res = await postWithDirectFallback('/api/v1/predictions/validate-csv', formData);
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.detail || errJson.message || 'فشل التحقق من ملف CSV.');
+        const msg =
+          errJson?.error?.message ||
+          errJson?.detail ||
+          errJson?.message ||
+          `فشل التحقق من ملف CSV (HTTP ${res.status}).`;
+        throw new Error(msg);
       }
 
       const data: ValidationPreview = await res.json();
@@ -101,14 +125,20 @@ export default function BatchUploadView({ onSessionCreated }: BatchUploadViewPro
       formData.append('model_name', modelName);
       formData.append('risk_threshold', riskThreshold.toString());
 
-      const res = await fetch('/api/v1/predictions/upload', {
-        method: 'POST',
-        body: formData,
-      });
+      const res = await postWithDirectFallback(
+        '/api/v1/predictions/upload',
+        formData,
+        token ? { Authorization: `Bearer ${token}` } : undefined
+      );
 
       if (!res.ok) {
         const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.detail || errJson.message || 'فشل تنفيذ التنبؤ للدفعة.');
+        const msg =
+          errJson?.error?.message ||
+          errJson?.detail ||
+          errJson?.message ||
+          `فشل تنفيذ التنبؤ للدفعة (HTTP ${res.status}).`;
+        throw new Error(msg);
       }
 
       const data = await res.json();
@@ -165,7 +195,13 @@ export default function BatchUploadView({ onSessionCreated }: BatchUploadViewPro
           ref={fileInputRef}
           type="file"
           accept=".csv"
-          onChange={(e) => e.target.files?.[0] && handleFileSelection(e.target.files[0])}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              handleFileSelection(file);
+            }
+            e.target.value = '';
+          }}
           className="hidden"
         />
 

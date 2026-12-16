@@ -262,64 +262,76 @@ class CSVValidator:
                 preview_rows=[],
             )
 
-        # Rename columns in working DataFrame copy
-        working_df = df.copy()
+        # Rename columns in working DataFrame copy with clean 0-based index
+        working_df = df.copy().reset_index(drop=True)
         working_df = working_df.rename(columns=feature_rename_map)
 
-        # Validate values row by row
-        row_errors: List[str] = []
-        clean_rows: List[int] = []
-
-        for idx, row in working_df.iterrows():
-            row_num = idx + 2  # 1-based index including CSV header
-            row_valid = True
-
-            # Check Numerical Bounds
-            for num_feat in NUMERICAL_FEATURES:
-                val = row[num_feat]
-                if pd.isna(val):
-                    # Will be imputed by pipeline, but record warning if entire batch missing
-                    continue
-                try:
-                    num_val = float(val)
-                    low, high = NUMERICAL_BOUNDS[num_feat]
-                    if num_val < low or num_val > high:
-                        if len(row_errors) < 15:
-                            row_errors.append(
-                                f"Row {row_num}: Column '{num_feat}' has value {num_val} out of allowed range [{low}, {high}]."
-                            )
-                        row_valid = False
-                except (ValueError, TypeError):
-                    if len(row_errors) < 15:
-                        row_errors.append(f"Row {row_num}: Column '{num_feat}' contains non-numeric value '{val}'.")
-                    row_valid = False
-
-            # Check and Normalize Categorical
-            for cat_feat in CATEGORICAL_FEATURES:
-                val = row[cat_feat]
-                if pd.isna(val):
-                    continue
-                val_str = str(val).strip().lower()
-                allowed = ALLOWED_CATEGORIES[cat_feat]
-                if val_str not in allowed:
-                    if len(row_errors) < 15:
-                        allowed_list = sorted(list(CANONICAL_CATEGORIES[cat_feat].values()))
-                        row_errors.append(
-                            f"Row {row_num}: Column '{cat_feat}' contains invalid value '{val}'. Allowed: {allowed_list}"
-                        )
-                    row_valid = False
-                else:
-                    # Normalize in-place to canonical casing
-                    working_df.at[idx, cat_feat] = CANONICAL_CATEGORIES[cat_feat][val_str]
-
-            if row_valid:
-                clean_rows.append(idx)
-
+        # Vectorized row validation for fast handling of large CSVs (e.g. 6,600+ rows)
         total_rows = len(working_df)
-        valid_rows = len(clean_rows)
+        row_valid_mask = pd.Series(True, index=working_df.index)
+        collected_errors: List[Tuple[int, int, str]] = []
+        col_order = 0
 
-        if row_errors:
-            if len(row_errors) >= 15:
+        # Check Numerical Bounds
+        for num_feat in NUMERICAL_FEATURES:
+            col_series = working_df[num_feat]
+            non_na_mask = col_series.notna()
+            numeric_series = pd.to_numeric(col_series, errors="coerce")
+
+            non_numeric_mask = non_na_mask & numeric_series.isna()
+            if non_numeric_mask.any():
+                row_valid_mask &= ~non_numeric_mask
+                for idx in working_df.index[non_numeric_mask][:15]:
+                    row_num = int(idx) + 2
+                    val = col_series.at[idx]
+                    collected_errors.append(
+                        (int(idx), col_order, f"Row {row_num}: Column '{num_feat}' contains non-numeric value '{val}'.")
+                    )
+
+            low, high = NUMERICAL_BOUNDS[num_feat]
+            oob_mask = non_na_mask & numeric_series.notna() & ((numeric_series < low) | (numeric_series > high))
+            if oob_mask.any():
+                row_valid_mask &= ~oob_mask
+                for idx in working_df.index[oob_mask][:15]:
+                    row_num = int(idx) + 2
+                    num_val = float(numeric_series.at[idx])
+                    collected_errors.append(
+                        (int(idx), col_order, f"Row {row_num}: Column '{num_feat}' has value {num_val} out of allowed range [{low}, {high}].")
+                    )
+            col_order += 1
+
+        # Check and Normalize Categorical
+        for cat_feat in CATEGORICAL_FEATURES:
+            col_series = working_df[cat_feat]
+            non_na_mask = col_series.notna()
+            if non_na_mask.any():
+                non_na_vals = col_series[non_na_mask].astype(str).str.strip().str.lower()
+                canonical_map = CANONICAL_CATEGORIES[cat_feat]
+                mapped = non_na_vals.map(canonical_map)
+
+                invalid_idx = mapped[mapped.isna()].index
+                if len(invalid_idx) > 0:
+                    row_valid_mask.loc[invalid_idx] = False
+                    allowed_list = sorted(list(canonical_map.values()))
+                    for idx in invalid_idx[:15]:
+                        row_num = int(idx) + 2
+                        val = col_series.at[idx]
+                        collected_errors.append(
+                            (int(idx), col_order, f"Row {row_num}: Column '{cat_feat}' contains invalid value '{val}'. Allowed: {allowed_list}")
+                        )
+
+                valid_idx = mapped[mapped.notna()].index
+                if len(valid_idx) > 0:
+                    working_df[cat_feat] = working_df[cat_feat].astype(object)
+                    working_df.loc[valid_idx, cat_feat] = mapped.loc[valid_idx]
+            col_order += 1
+
+        valid_rows = int(row_valid_mask.sum())
+
+        if collected_errors:
+            collected_errors.sort(key=lambda x: (x[0], x[1]))
+            row_errors = [msg for _, _, msg in collected_errors[:15]]
+            if len(collected_errors) >= 15:
                 row_errors.append("Additional row validation errors omitted...")
             errors.extend(row_errors)
 

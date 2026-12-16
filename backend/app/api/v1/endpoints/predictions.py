@@ -2,6 +2,8 @@
 
 import io
 import math
+import re
+from urllib.parse import quote
 from typing import List, Optional, Any
 from fastapi import APIRouter, Depends, UploadFile, File, Form, Query, HTTPException, status
 from fastapi.responses import Response, StreamingResponse
@@ -119,17 +121,20 @@ async def upload_and_run_batch_prediction(
     db.add(session)
     db.flush()  # Populates session.id
 
-    # Bulk create StudentRecord and PredictionResult entries
-    for item in batch_output["items"]:
-        student_rec = StudentRecord(
+    # Bulk create StudentRecord and PredictionResult entries in batched flushes
+    student_records = [
+        StudentRecord(
             prediction_session_id=session.id,
             external_student_id=item["external_student_id"],
             input_features=item["input_features"],
         )
-        db.add(student_rec)
-        db.flush()
+        for item in batch_output["items"]
+    ]
+    db.add_all(student_records)
+    db.flush()
 
-        pred_res = PredictionResult(
+    prediction_results = [
+        PredictionResult(
             student_record_id=student_rec.id,
             model_name=model_name,
             predicted_score=item["predicted_score"],
@@ -137,7 +142,9 @@ async def upload_and_run_batch_prediction(
             absolute_error=item["absolute_error"],
             is_at_risk=item["is_at_risk"],
         )
-        db.add(pred_res)
+        for student_rec, item in zip(student_records, batch_output["items"])
+    ]
+    db.add_all(prediction_results)
 
     db.commit()
     db.refresh(session)
@@ -372,11 +379,16 @@ def export_session_results_csv(session_id: int, db: Session = Depends(get_db)):
     csv_bytes = csv_stream.getvalue().encode("utf-8-sig")
 
     clean_filename = s.file_name.rsplit(".", 1)[0]
+    ascii_filename = re.sub(r"[^A-Za-z0-9._-]+", "_", clean_filename).strip("_") or "dataset"
+    utf8_filename = quote(f"EduPredict_Session_{session_id}_{clean_filename}_Results.csv")
     return Response(
         content=csv_bytes,
         media_type="text/csv",
         headers={
-            "Content-Disposition": f"attachment; filename=EduPredict_Session_{session_id}_{clean_filename}_Results.csv"
+            "Content-Disposition": (
+                f"attachment; filename=EduPredict_Session_{session_id}_{ascii_filename}_Results.csv; "
+                f"filename*=UTF-8''{utf8_filename}"
+            )
         },
     )
 
